@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat del servidor</title>
+<style>
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:#000; color:#fff; font-family:system-ui,sans-serif; }
+  video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; z-index:-1; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:#000a; font-weight:700; }
+  .caja { margin:auto; width:min(90%,340px); background:#000c; border:2px solid #fff; border-radius:12px; padding:20px; }
+  input,button { width:100%; padding:12px; margin-top:10px; font-size:16px; border-radius:8px; border:1px solid #fff8; }
+  input { background:#111; color:#fff; }
+  button { background:#fff; color:#000; font-weight:700; cursor:pointer; }
+  button.link { background:none; color:#fff; border:0; text-decoration:underline; }
+  header button { width:auto; margin:0; padding:6px 12px; }
+  iframe { flex:1; width:100%; border:0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<video src="fondo.mp4" autoplay muted loop playsinline></video>
+<header><span id="titulo">Chat del servidor</span><button id="salir" hidden>Salir</button></header>
+
+<form class="caja" id="form">
+  <h2 id="modoTitulo">Iniciar sesión</h2>
+  <input id="nick" placeholder="Nick" required minlength="2" maxlength="16"
+         pattern="[A-Za-z][A-Za-z0-9_]*" title="Empieza con letra; letras, números y _">
+  <input id="clave" type="password" placeholder="Contraseña" required minlength="6">
+  <button id="enviar">Entrar</button>
+  <button type="button" class="link" id="cambiar">Crear una cuenta</button>
+  <p id="aviso" role="alert"></p>
+</form>
+
+<iframe id="chat" title="Chat" sandbox="allow-same-origin allow-scripts allow-forms" hidden></iframe>
+
+<script>
+  // Tu canal (sin #), igual que irc-channel en server.properties
+  const CANAL = "mired-chat-7391";
+  const $ = id => document.getElementById(id);
+  let registro = false;
+
+  const leer = () => { try { return JSON.parse(localStorage.getItem("cuentas")) || {}; } catch (e) { return {}; } };
+
+  async function cifrar(clave, sal) {
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey("raw", enc.encode(clave), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+      { name:"PBKDF2", salt:enc.encode(sal), iterations:100000, hash:"SHA-256" }, base, 256);
+    return Array.from(new Uint8Array(bits)).join(",");
+  }
+
+  function entrar(nick) {
+    $("chat").src = "https://webchat.esper.net/?nick=" + encodeURIComponent(nick) + "&channels=" + CANAL;
+    $("titulo").textContent = nick;
+    $("form").hidden = true;
+    $("chat").hidden = $("salir").hidden = false;
+  }
+
+  $("cambiar").onclick = () => {
+    registro = !registro;
+    $("modoTitulo").textContent = registro ? "Registrarse" : "Iniciar sesión";
+    $("enviar").textContent = registro ? "Crear cuenta" : "Entrar";
+    $("cambiar").textContent = registro ? "Ya tengo cuenta" : "Crear una cuenta";
+    $("aviso").textContent = "";
+  };
+
+  $("form").onsubmit = async e => {
+    e.preventDefault();
+    const nick = $("nick").value, id = "u_" + nick.toLowerCase(), cuentas = leer();
+    try {
+      if (registro) {
+        if (cuentas[id]) return $("aviso").textContent = "Ese nick ya está registrado.";
+        const sal = crypto.randomUUID();
+        cuentas[id] = { sal, hash: await cifrar($("clave").value, sal) };
+        localStorage.setItem("cuentas", JSON.stringify(cuentas));
+      } else {
+        const c = cuentas[id];
+        if (!c || c.hash !== await cifrar($("clave").value, c.sal))
+          return $("aviso").textContent = "Nick o contraseña incorrectos.";
+      }
+      $("clave").value = "";
+      entrar(nick);
+    } catch (err) {
+      $("aviso").textContent = "Tu navegador no permitió guardar la cuenta.";
+    }
+  };
+
+  $("salir").onclick = () => location.reload();
+</script>
+</body>
+</html>
